@@ -10,6 +10,12 @@ from Bio.PDB.PDBParser import PDBParser
 
 from molpacd.models import AtomRecord, StructureData
 
+# Biopython ships type information for these parsers in some releases and not in others,
+# so under strict mypy a direct call is an error against one version and a "type: ignore"
+# for it is an unused ignore against the other. Binding them to Any is stable either way.
+_PDB_PARSER: Any = PDBParser
+_MMCIF_PARSER: Any = MMCIFParser
+
 
 def read_structure(path: Path) -> StructureData:
     path = Path(path)
@@ -35,7 +41,7 @@ def write_structure(structure: StructureData, path: Path) -> None:
 
 def _read_pdb(path: Path) -> StructureData:
     header_lines, metadata = _scan_pdb_metadata(path)
-    parser: Any = PDBParser(QUIET=True)
+    parser = _PDB_PARSER(QUIET=True)
     structure = parser.get_structure("molpacd", StringIO(_pdb_coordinate_text(path)))
     atoms = _records_from_biopython(structure)
     return StructureData(
@@ -79,7 +85,7 @@ def _scan_pdb_terminators(path: Path) -> FrozenSet[Tuple[int, str, int, str]]:
 
 def _read_cif(path: Path) -> StructureData:
     metadata = _scan_cif_metadata(path)
-    parser: Any = MMCIFParser(QUIET=True)
+    parser = _MMCIF_PARSER(QUIET=True)
     structure = parser.get_structure("molpacd", str(path))
     atoms = _records_from_biopython(structure)
     return StructureData(atoms=atoms, source_format="cif", metadata=metadata)
