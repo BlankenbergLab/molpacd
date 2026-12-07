@@ -15,7 +15,8 @@
   minimization. Ported from the `relieve_overlaps` Galaxy tool, with PDB support added
   alongside GRO; GRO results are unchanged from that tool.
 - Added `bond_angle`, `dihedral_angle` and `place_atom_nerf` to `molpacd.geometry`.
-- Added Galaxy tool wrappers under `galaxy/` for chain-break capping and overlap relief.
+- Galaxy tool wrappers for these operations live in GalaxyMemMD and depend on the
+  `molpacd` Bioconda package.
 
 ## 0.3.0 - 2026-09-30
 

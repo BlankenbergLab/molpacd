@@ -148,10 +148,11 @@ safe to leave in a pipeline.
 
 ## Galaxy
 
-`galaxy/` holds Galaxy tool wrappers for the two repair operations,
-`molpacd_cap_breaks` and `molpacd_relieve_overlaps`. They run MolPACD from this
-repository's own `src/` tree, so the wrapper and the library are always the same
-version.
+Galaxy tool wrappers for the repair operations live in
+[GalaxyMemMD](https://github.com/thepineapplepirate/GalaxyMemMD)
+(`cap_chain_breaks/`, `relieve_overlaps/`, `membrane_builder/`). They depend on
+the `molpacd` Bioconda package rather than vendoring this code, so a wrapper and
+the library it calls are pinned by version.
 
 ## Format Notes
 
