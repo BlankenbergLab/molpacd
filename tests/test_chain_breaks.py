@@ -259,3 +259,43 @@ def test_place_atom_nerf_rejects_degenerate_input() -> None:
         bond_angle(a, a, c)
     with pytest.raises(ValueError, match="coincident"):
         dihedral_angle(a, b, b, c)
+
+
+def test_real_chain_termini_are_never_capped() -> None:
+    """The ends of a chain have no neighbour on one side, so they cannot form a pair."""
+    structure = read_structure(FIXTURE)
+
+    assert find_chain_breaks(structure) == []
+    assert cap_chain_breaks(structure)[1].added_count == 0
+
+
+def test_separate_chains_are_not_joined() -> None:
+    """Two chains meeting in the file are two molecules, not a gap in one."""
+    structure = read_structure(FIXTURE)
+    first = [atom for atom in structure.atoms if 20 <= atom.res_seq <= 40]
+    second = [
+        AtomRecord(**{**vars(atom), "chain_id": "B"})
+        for atom in structure.atoms
+        if 200 <= atom.res_seq <= 220
+    ]
+
+    assert find_chain_breaks(structure.with_atoms(first + second)) == []
+
+
+def test_backwards_numbering_is_a_new_molecule_not_a_gap() -> None:
+    """Two molecules sharing a chain identifier, the second renumbered from 1.
+
+    Their real termini must keep their charges rather than be capped, and the giveaway is
+    the residue number going down, which a gap in one chain never does.
+    """
+    structure = read_structure(FIXTURE)
+    first = [atom for atom in structure.atoms if 20 <= atom.res_seq <= 40]
+    second = [
+        AtomRecord(**{**vars(atom), "res_seq": atom.res_seq - 199})
+        for atom in structure.atoms
+        if 200 <= atom.res_seq <= 220
+    ]
+    joined = structure.with_atoms(first + second)
+
+    assert find_chain_breaks(joined) == []
+    assert cap_chain_breaks(joined)[1].added_count == 0

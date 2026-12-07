@@ -115,6 +115,11 @@ def _consecutive_pairs(
     Only pairs of amino acids are returned, which is also what makes capping repeatable:
     ACE has no N or CA and NME has no CA or C, so once a break is capped its two sides are
     no longer neighbours of each other and the caps themselves are never paired.
+
+    The first and last residue of a chain are never in a pair, so a real terminus is never
+    mistaken for one side of a break. Residue numbering must also run forward: a gap skips
+    numbers, it never goes back to a lower one, so a pair that does is two molecules sharing
+    a chain identifier, and their real termini are left alone.
     """
     pairs: List[Tuple[_Residue, _Residue]] = []
     for first, second in zip(residues, residues[1:], strict=False):
@@ -123,6 +128,8 @@ def _consecutive_pairs(
         if chain is not None and first.chain_id != chain:
             continue
         if not (first.is_amino_acid and second.is_amino_acid):
+            continue
+        if (second.res_seq, second.insertion_code) <= (first.res_seq, first.insertion_code):
             continue
         pairs.append((first, second))
     return pairs
