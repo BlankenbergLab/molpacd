@@ -15,6 +15,9 @@
   minimization. Ported from the `relieve_overlaps` Galaxy tool, with PDB support added
   alongside GRO; GRO results are unchanged from that tool.
 - Added `bond_angle`, `dihedral_angle` and `place_atom_nerf` to `molpacd.geometry`.
+- Dropped Python 3.9. The `ubuntu-latest` runner image no longer provides it, and
+  mypy 2.x refuses `python_version = "3.9"`, so it was no longer being tested or
+  type-checked. `requires-python` is now `>=3.10`.
 - Galaxy tool wrappers for these operations live in GalaxyMemMD and depend on the
   `molpacd` Bioconda package.
 

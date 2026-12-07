@@ -122,7 +122,7 @@ def test_everything_but_the_moved_coordinates_is_preserved(tmp_path: Path) -> No
     before = source.read_text().splitlines()
     after = target.read_text().splitlines()
     assert len(before) == len(after)
-    for old, new in zip(before, after):
+    for old, new in zip(before, after, strict=True):
         if not old.startswith("ATOM"):
             assert old == new
         else:

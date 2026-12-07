@@ -117,7 +117,7 @@ def _consecutive_pairs(
     no longer neighbours of each other and the caps themselves are never paired.
     """
     pairs: List[Tuple[_Residue, _Residue]] = []
-    for first, second in zip(residues, residues[1:]):
+    for first, second in zip(residues, residues[1:], strict=False):
         if first.key[0] != second.key[0] or first.chain_id != second.chain_id:
             continue
         if chain is not None and first.chain_id != chain:

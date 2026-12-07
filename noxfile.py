@@ -8,7 +8,7 @@ nox.options.sessions = ["lint", "format", "mypy", "tests", "build"]
 nox.options.error_on_missing_interpreters = False
 nox.options.envdir = ".nox"
 
-PYTHONS = ["3.9", "3.10", "3.11", "3.12", "3.13"]
+PYTHONS = ["3.10", "3.11", "3.12", "3.13"]
 PIP_CACHE_DIR = Path(".cache/pip").resolve()
 
 
