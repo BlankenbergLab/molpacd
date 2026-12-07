@@ -299,3 +299,80 @@ def test_backwards_numbering_is_a_new_molecule_not_a_gap() -> None:
 
     assert find_chain_breaks(joined) == []
     assert cap_chain_breaks(joined)[1].added_count == 0
+
+
+def _two_molecules_sharing_chain_a(structure: StructureData) -> List[AtomRecord]:
+    """Residues 20-40 and 200-220 written as one chain, numbered as one continuous run.
+
+    Without a TER this is indistinguishable from a single chain with a gap in it: the
+    numbering runs forward throughout, which is exactly what renumbering a structure
+    produces.
+    """
+    first = [atom for atom in structure.atoms if 20 <= atom.res_seq <= 40]
+    second = [
+        AtomRecord(**{**vars(atom), "res_seq": atom.res_seq - 159})
+        for atom in structure.atoms
+        if 200 <= atom.res_seq <= 220
+    ]
+    return first + second
+
+
+def test_ter_record_separates_molecules_that_share_a_chain_identifier() -> None:
+    structure = read_structure(FIXTURE)
+    atoms = _two_molecules_sharing_chain_a(structure)
+    end_of_first = max(atom.res_seq for atom in atoms if atom.res_seq <= 40)
+    terminator = (atoms[0].model, atoms[0].chain_id, end_of_first, "")
+
+    without_ter = structure.with_atoms(atoms)
+    with_ter = StructureData(
+        atoms=atoms,
+        source_format="pdb",
+        chain_terminators=frozenset({terminator}),
+    )
+
+    # The numbering gives nothing away here, so the TER is the only thing that can.
+    assert len(find_chain_breaks(without_ter)) == 1
+    assert find_chain_breaks(with_ter) == []
+    assert cap_chain_breaks(with_ter)[1].added_count == 0
+
+
+def test_ter_records_are_read_from_file_and_written_back(tmp_path: Path) -> None:
+    """A TER must survive a round trip, or the second pass would fuse the molecules."""
+    structure = read_structure(FIXTURE)
+    atoms = _two_molecules_sharing_chain_a(structure)
+    end_of_first = max(atom.res_seq for atom in atoms if atom.res_seq <= 40)
+    source = tmp_path / "two.pdb"
+    write_structure(
+        StructureData(
+            atoms=atoms,
+            source_format="pdb",
+            chain_terminators=frozenset({(atoms[0].model, atoms[0].chain_id, end_of_first, "")}),
+        ),
+        source,
+    )
+
+    assert sum(line.startswith("TER") for line in source.read_text().splitlines()) == 1
+
+    reread = read_structure(source)
+    assert reread.chain_terminators == {(1, "A", end_of_first, "")}
+    assert find_chain_breaks(reread) == []
+
+    # Capping writes the structure out again; the TER must still be there afterwards.
+    capped, _ = cap_chain_breaks(reread)
+    destination = tmp_path / "capped.pdb"
+    write_structure(capped, destination)
+    assert sum(line.startswith("TER") for line in destination.read_text().splitlines()) == 1
+    assert find_chain_breaks(read_structure(destination)) == []
+
+
+def test_a_ter_does_not_hide_a_real_gap_elsewhere(tmp_path: Path) -> None:
+    """A TER ends only its own residue's molecule, not every pair in the chain."""
+    gapped = _drop_residues(read_structure(FIXTURE), 100, 104)
+    last = gapped.atoms[-1]
+    with_trailing_ter = StructureData(
+        atoms=list(gapped.atoms),
+        source_format="pdb",
+        chain_terminators=frozenset({(last.model, last.chain_id, last.res_seq, "")}),
+    )
+
+    assert len(find_chain_breaks(with_trailing_ter)) == 1

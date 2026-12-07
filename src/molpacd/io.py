@@ -3,7 +3,7 @@ from __future__ import annotations
 from io import StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 
 from Bio.PDB.MMCIFParser import MMCIFParser
 from Bio.PDB.PDBParser import PDBParser
@@ -43,7 +43,38 @@ def _read_pdb(path: Path) -> StructureData:
         source_format="pdb",
         header_lines=header_lines,
         metadata=metadata,
+        chain_terminators=_scan_pdb_terminators(path),
     )
+
+
+def _scan_pdb_terminators(path: Path) -> FrozenSet[Tuple[int, str, int, str]]:
+    """Residues that a TER record ends, read straight from the file.
+
+    Biopython throws TER records away, and without them two molecules that share one
+    chain identifier look exactly like one molecule with a gap in it. A TER is tied to
+    the residue of the atom above it rather than to its own residue fields, because
+    plenty of writers emit a bare ``TER`` with nothing else on the line.
+    """
+    terminators: Set[Tuple[int, str, int, str]] = set()
+    last: Optional[Tuple[int, str, int, str]] = None
+    model_index = 0
+    for line in path.read_text().splitlines():
+        if line.startswith("MODEL"):
+            # Biopython numbers models by their order in the file, not by the number
+            # written on the MODEL record, so count them the same way.
+            model_index += 1
+            last = None
+        elif line.startswith(("ATOM", "HETATM")):
+            try:
+                res_seq = int(line[22:26])
+            except ValueError:
+                continue
+            last = (model_index or 1, line[21:22].strip() or " ", res_seq, line[26:27].strip())
+        elif line.startswith("TER"):
+            if last is not None:
+                terminators.add(last)
+            last = None
+    return frozenset(terminators)
 
 
 def _read_cif(path: Path) -> StructureData:
@@ -140,13 +171,27 @@ def _write_pdb(structure: StructureData, path: Path) -> None:
     lines.extend(_pdb_metadata_lines(structure.metadata))
     current_model = None
     has_multiple_models = len({atom.model for atom in structure.atoms}) > 1
-    for atom in structure.atoms:
+    atoms = structure.atoms
+    for index, atom in enumerate(atoms):
         if has_multiple_models and atom.model != current_model:
             if current_model is not None:
                 lines.append("ENDMDL\n")
             current_model = atom.model
             lines.append(f"MODEL     {atom.model:>4d}\n")
         lines.append(_format_pdb_atom(atom))
+        # Put a TER back after the last atom of a residue the input ended with one,
+        # so that reading this file again still tells the molecules apart.
+        key = (atom.model, atom.chain_id or " ", atom.res_seq, atom.insertion_code)
+        if key in structure.chain_terminators:
+            following = atoms[index + 1] if index + 1 < len(atoms) else None
+            ends_residue = following is None or key != (
+                following.model,
+                following.chain_id or " ",
+                following.res_seq,
+                following.insertion_code,
+            )
+            if ends_residue:
+                lines.append(_format_pdb_ter(atom))
     if has_multiple_models:
         lines.append("ENDMDL\n")
     lines.append("END\n")
@@ -179,6 +224,15 @@ def _format_pdb_atom(atom: AtomRecord) -> str:
         f"{atom.bfactor:>6.2f}"
         f"          "
         f"{element:>2}\n"
+    )
+
+
+def _format_pdb_ter(atom: AtomRecord) -> str:
+    insertion_code = (atom.insertion_code or " ")[:1]
+    chain = (atom.chain_id or " ")[:1]
+    return (
+        f"TER   {atom.serial + 1:>5d}      "
+        f"{atom.resname[:3]:>3} {chain}{atom.res_seq:>4d}{insertion_code}\n"
     )
 
 

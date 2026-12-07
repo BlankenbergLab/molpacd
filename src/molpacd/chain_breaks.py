@@ -19,7 +19,7 @@ the ACE and NME templates.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -108,7 +108,9 @@ def _group_residues(atoms: Sequence[AtomRecord]) -> List[_Residue]:
 
 
 def _consecutive_pairs(
-    residues: Sequence[_Residue], chain: Optional[str]
+    residues: Sequence[_Residue],
+    chain: Optional[str],
+    terminators: FrozenSet[ResidueKey] = frozenset(),
 ) -> List[Tuple[_Residue, _Residue]]:
     """Residue pairs that are neighbours in the same chain of the same model.
 
@@ -117,9 +119,19 @@ def _consecutive_pairs(
     no longer neighbours of each other and the caps themselves are never paired.
 
     The first and last residue of a chain are never in a pair, so a real terminus is never
-    mistaken for one side of a break. Residue numbering must also run forward: a gap skips
-    numbers, it never goes back to a lower one, so a pair that does is two molecules sharing
-    a chain identifier, and their real termini are left alone.
+    mistaken for one side of a break. Three further things end a pair, all of them aimed at
+    two separate molecules that share one chain identifier, whose facing termini otherwise
+    look exactly like the two sides of a gap:
+
+    * a TER record after the first residue, which says outright that the molecule ends there;
+    * numbering that does not run forward, since a gap skips numbers but never returns to a
+      lower one, which is how such a file is usually written;
+    * a different chain identifier or model.
+
+    A file whose molecules share a chain identifier, carry no TER, and are numbered as one
+    continuous run is indistinguishable from a single molecule with a gap, and renumbering
+    a structure (tleap, pdb4amber, gmx) produces exactly that. Cap before renumbering, or
+    keep the TER records.
     """
     pairs: List[Tuple[_Residue, _Residue]] = []
     for first, second in zip(residues, residues[1:], strict=False):
@@ -128,6 +140,8 @@ def _consecutive_pairs(
         if chain is not None and first.chain_id != chain:
             continue
         if not (first.is_amino_acid and second.is_amino_acid):
+            continue
+        if first.key in terminators:
             continue
         if (second.res_seq, second.insertion_code) <= (first.res_seq, first.insertion_code):
             continue
@@ -152,7 +166,7 @@ def measure_backbone_geometry(
     options = options or ChainBreakOptions()
     residues = _group_residues(structure.atoms)
     samples: List[Tuple[float, float, float, float, float]] = []
-    for first, second in _consecutive_pairs(residues, None):
+    for first, second in _consecutive_pairs(residues, None, structure.chain_terminators):
         distance = _peptide_distance(first, second)
         if distance > options.max_bond:
             continue
@@ -194,11 +208,13 @@ def measure_backbone_geometry(
 
 
 def _detect(
-    residues: Sequence[_Residue], options: ChainBreakOptions
+    residues: Sequence[_Residue],
+    options: ChainBreakOptions,
+    terminators: FrozenSet[ResidueKey] = frozenset(),
 ) -> List[Tuple[ChainBreak, _Residue, _Residue]]:
     chain = normalize_chain_id(options.chain, default=None)
     found: List[Tuple[ChainBreak, _Residue, _Residue]] = []
-    for first, second in _consecutive_pairs(residues, chain):
+    for first, second in _consecutive_pairs(residues, chain, terminators):
         distance = _peptide_distance(first, second)
         if distance <= options.max_bond:
             continue
@@ -225,7 +241,8 @@ def find_chain_breaks(
     """Consecutive residue pairs whose peptide bond is too long to be real."""
     options = options or ChainBreakOptions()
     validate_chain_break_options(options)
-    return [item[0] for item in _detect(_group_residues(structure.atoms), options)]
+    residues = _group_residues(structure.atoms)
+    return [item[0] for item in _detect(residues, options, structure.chain_terminators)]
 
 
 def _place_nme(
@@ -348,7 +365,7 @@ def cap_chain_breaks(
 
     geometry = measure_backbone_geometry(structure, options)
     residues = _group_residues(structure.atoms)
-    detected = _detect(residues, options)
+    detected = _detect(residues, options, structure.chain_terminators)
     breaks = [item[0] for item in detected]
     if not detected:
         return structure, ChainBreakResult(breaks=[], capped=[], added_count=0, geometry=geometry)

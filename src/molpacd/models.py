@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Dict, FrozenSet, List, Literal, Optional, Tuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -39,6 +39,12 @@ class StructureData:
     source_format: Literal["pdb", "cif"]
     header_lines: List[str] = field(default_factory=list)
     metadata: Dict[str, str] = field(default_factory=dict)
+    #: Residues that a TER record marks as the last one of a molecule, keyed the
+    #: same way as an atom: (model, chain_id, res_seq, insertion_code). Two molecules
+    #: that share a chain identifier are otherwise indistinguishable from one molecule
+    #: with a gap in it, so this is what keeps their real termini from being capped
+    #: together. Empty for mmCIF, which has no TER record and names its molecules.
+    chain_terminators: FrozenSet[Tuple[int, str, int, str]] = frozenset()
 
     def residue_names(self) -> set[str]:
         return {atom.resname.upper() for atom in self.atoms}
@@ -56,6 +62,7 @@ class StructureData:
             source_format=self.source_format,
             header_lines=list(self.header_lines),
             metadata=dict(self.metadata if metadata is None else metadata),
+            chain_terminators=self.chain_terminators,
         )
 
 
