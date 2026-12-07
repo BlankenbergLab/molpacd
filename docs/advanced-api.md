@@ -11,6 +11,14 @@ import-root API.
 
 ::: molpacd.cavity_lipids
 
+## Chain Break Capping
+
+::: molpacd.chain_breaks
+
+## Overlap Relief
+
+::: molpacd.overlaps
+
 ## Lipid Names
 
 ::: molpacd.lipids

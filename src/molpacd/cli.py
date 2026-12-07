@@ -10,8 +10,17 @@ from typing import Any, Optional, Sequence
 from molpacd._version import __version__
 from molpacd.capper import add_caps, analyze_structure, remove_caps
 from molpacd.cavity_lipids_pdb import remove_cavity_lipids_pdb
+from molpacd.chain_breaks import cap_chain_breaks, find_chain_breaks, measure_backbone_geometry
 from molpacd.io import read_structure, write_structure
-from molpacd.models import AnalysisResult, CapOptions, CapResult, CavityLipidOptions
+from molpacd.models import (
+    AnalysisResult,
+    CapOptions,
+    CapResult,
+    CavityLipidOptions,
+    ChainBreakOptions,
+    OverlapOptions,
+)
+from molpacd.overlaps import format_overlap_report, relieve_overlaps
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -116,7 +125,60 @@ def build_parser() -> argparse.ArgumentParser:
     )
     remove_lipids.add_argument("--json", action="store_true", help="write machine-readable JSON")
     remove_lipids.set_defaults(func=_cmd_remove_lipids)
+
+    find_breaks = subparsers.add_parser(
+        "find-breaks", help="report backbone chain breaks without changing the structure"
+    )
+    find_breaks.add_argument("input", type=Path)
+    _add_chain_break_options(find_breaks)
+    find_breaks.add_argument("--json", action="store_true", help="write machine-readable JSON")
+    find_breaks.set_defaults(func=_cmd_find_breaks)
+
+    cap_breaks = subparsers.add_parser("cap-breaks", help="cap backbone chain breaks with ACE/NME")
+    cap_breaks.add_argument("input", type=Path)
+    cap_breaks.add_argument("-o", "--output", type=Path, required=True)
+    _add_chain_break_options(cap_breaks)
+    cap_breaks.add_argument(
+        "--ace-phi",
+        type=float,
+        default=None,
+        help="fix the ACE orientation in degrees instead of choosing the one with most room",
+    )
+    cap_breaks.add_argument(
+        "--min-clearance",
+        type=float,
+        default=3.0,
+        help="room an ACE orientation must leave before it is considered acceptable (Angstrom)",
+    )
+    cap_breaks.add_argument("--json", action="store_true", help="write machine-readable JSON")
+    cap_breaks.set_defaults(func=_cmd_cap_breaks)
+
+    overlaps = subparsers.add_parser(
+        "relieve-overlaps", help="push apart near-coincident atoms before energy minimization"
+    )
+    overlaps.add_argument("input", type=Path)
+    overlaps.add_argument("-o", "--output", type=Path, required=True)
+    overlaps.add_argument(
+        "--min-distance",
+        type=float,
+        default=0.5,
+        help="push apart atoms of different residues closer than this (Angstrom, 0 < d <= 1.0)",
+    )
+    overlaps.add_argument("--max-passes", type=int, default=20)
+    overlaps.add_argument("--report", type=Path, default=None, help="write the report to a file")
+    overlaps.add_argument("--json", action="store_true", help="write machine-readable JSON")
+    overlaps.set_defaults(func=_cmd_relieve_overlaps)
     return parser
+
+
+def _add_chain_break_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--max-bond",
+        type=float,
+        default=2.0,
+        help="longest C-N distance still treated as a peptide bond (Angstrom)",
+    )
+    parser.add_argument("--chain", help="restrict to one chain identifier")
 
 
 def _add_analysis_options(parser: argparse.ArgumentParser) -> None:
@@ -254,6 +316,91 @@ def _cmd_remove_lipids(args: argparse.Namespace) -> int:
         f"removed {result.removed_lipid_residues} of {result.total_lipid_residues} "
         f"lipid residues from the cavity (kept {result.kept_lipid_residues})"
     )
+    print(f"wrote {args.output}")
+    return 0
+
+
+def _chain_break_options(args: argparse.Namespace) -> ChainBreakOptions:
+    return ChainBreakOptions(
+        max_bond=args.max_bond,
+        chain=args.chain,
+        ace_phi=getattr(args, "ace_phi", None),
+        min_clearance=getattr(args, "min_clearance", 3.0),
+    )
+
+
+def _cmd_find_breaks(args: argparse.Namespace) -> int:
+    structure = read_structure(args.input)
+    options = _chain_break_options(args)
+    breaks = find_chain_breaks(structure, options)
+    geometry = measure_backbone_geometry(structure, options)
+    if args.json:
+        payload = {
+            "breaks": [asdict(item) for item in breaks],
+            "geometry": asdict(geometry),
+        }
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    print(
+        f"peptide geometry: {geometry.source} from {geometry.sample_size} bonds "
+        f"(C-N {geometry.c_n:.3f} A, C-N-CA {geometry.c_n_ca:.2f} deg)"
+    )
+    if not breaks:
+        print("no chain breaks found")
+        return 0
+    for item in breaks:
+        print(
+            f"chain {item.chain_id}: {item.before_resname}{item.before_res_seq} -> "
+            f"{item.after_resname}{item.after_res_seq}  C-N {item.distance:.2f} A"
+        )
+    return 0
+
+
+def _cmd_cap_breaks(args: argparse.Namespace) -> int:
+    structure = read_structure(args.input)
+    capped, result = cap_chain_breaks(structure, _chain_break_options(args))
+    write_structure(capped, args.output)
+    payload: dict[str, Any] = {
+        "added_count": result.added_count,
+        "breaks": [asdict(item) for item in result.breaks],
+        "capped": [asdict(item) for item in result.capped],
+        "geometry": asdict(result.geometry),
+        "output": str(args.output),
+        "wrote": str(args.output),
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+
+    print(f"peptide geometry: {result.geometry.source} from {result.geometry.sample_size} bonds")
+    if not result.capped:
+        print("no chain breaks found; structure unchanged")
+    for item in result.capped:
+        print(
+            f"chain {item.chain_id}: capped {item.before_res_seq}/{item.after_res_seq} "
+            f"(C-N {item.distance:.2f} A) with NME {item.nme_res_seq}{item.nme_insertion_code} "
+            f"and ACE {item.ace_res_seq}{item.ace_insertion_code}, phi {item.ace_phi:.0f} deg, "
+            f"clearance {item.min_clearance:.2f} A"
+        )
+    print(f"added {result.added_count} atoms")
+    print(f"wrote {args.output}")
+    return 0
+
+
+def _cmd_relieve_overlaps(args: argparse.Namespace) -> int:
+    options = OverlapOptions(min_distance=args.min_distance, max_passes=args.max_passes)
+    result = relieve_overlaps(args.input, args.output, options)
+    report = format_overlap_report(result)
+    if args.report is not None:
+        Path(args.report).write_text(report)
+    if args.json:
+        payload = asdict(result)
+        payload["output"] = str(args.output)
+        payload["wrote"] = str(args.output)
+        print(json.dumps(payload, indent=2, sort_keys=True))
+        return 0
+    sys.stdout.write(report)
     print(f"wrote {args.output}")
     return 0
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Literal, Optional, Tuple
+from typing import Dict, FrozenSet, List, Literal, Optional, Tuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -39,6 +39,12 @@ class StructureData:
     source_format: Literal["pdb", "cif"]
     header_lines: List[str] = field(default_factory=list)
     metadata: Dict[str, str] = field(default_factory=dict)
+    #: Residues that a TER record marks as the last one of a molecule, keyed the
+    #: same way as an atom: (model, chain_id, res_seq, insertion_code). Two molecules
+    #: that share a chain identifier are otherwise indistinguishable from one molecule
+    #: with a gap in it, so this is what keeps their real termini from being capped
+    #: together. Empty for mmCIF, which has no TER record and names its molecules.
+    chain_terminators: FrozenSet[Tuple[int, str, int, str]] = frozenset()
 
     def residue_names(self) -> set[str]:
         return {atom.resname.upper() for atom in self.atoms}
@@ -56,6 +62,7 @@ class StructureData:
             source_format=self.source_format,
             header_lines=list(self.header_lines),
             metadata=dict(self.metadata if metadata is None else metadata),
+            chain_terminators=self.chain_terminators,
         )
 
 
@@ -204,3 +211,122 @@ def normalize_element(element: str, atom_name: str) -> str:
     if not 1 <= len(cleaned) <= 2 or not cleaned.isalpha():
         raise ValueError("element must be a 1 or 2 letter chemical symbol")
     return cleaned
+
+
+# Standard protein backbone internal coordinates, used when a structure is too small to
+# supply its own. Values are the ff14SB/Engh-Huber equilibrium geometry.
+STANDARD_BACKBONE = {
+    "c_n": 1.329,
+    "ca_c_n": 116.2,
+    "c_n_ca": 121.7,
+    "o_c_n": 123.0,
+    "o_c_n_ca": 0.0,
+}
+ACE_C_CH3 = 1.522
+ACE_C_O = 1.229
+NME_N_CH3 = 1.449
+
+
+@dataclass(frozen=True)
+class BackboneGeometry:
+    """Internal coordinates of the peptide bond, measured or standard."""
+
+    c_n: float
+    ca_c_n: float
+    c_n_ca: float
+    o_c_n: float
+    o_c_n_ca: float
+    sample_size: int
+    source: Literal["measured", "standard"]
+
+
+@dataclass(frozen=True)
+class ChainBreakOptions:
+    max_bond: float = 2.0
+    chain: Optional[str] = None
+    ace_phi: Optional[float] = None
+    # Non-bonded heavy atoms in contact sit near 3.4 A; below about 3 A a cap is strained
+    # rather than merely close, so that is where an orientation stops being acceptable.
+    min_clearance: float = 3.0
+    nme_resname: str = "NME"
+    ace_resname: str = "ACE"
+
+
+@dataclass(frozen=True)
+class ChainBreak:
+    chain_id: str
+    before_res_seq: int
+    before_resname: str
+    after_res_seq: int
+    after_resname: str
+    distance: float
+
+
+@dataclass(frozen=True)
+class CappedBreak:
+    chain_id: str
+    before_res_seq: int
+    after_res_seq: int
+    distance: float
+    nme_res_seq: int
+    nme_insertion_code: str
+    ace_res_seq: int
+    ace_insertion_code: str
+    ace_phi: float
+    min_clearance: float
+
+
+@dataclass(frozen=True)
+class ChainBreakResult:
+    breaks: List[ChainBreak]
+    capped: List[CappedBreak]
+    added_count: int
+    geometry: BackboneGeometry
+
+
+@dataclass(frozen=True)
+class OverlapOptions:
+    min_distance: float = 0.5
+    max_passes: int = 20
+
+
+@dataclass(frozen=True)
+class OverlapPair:
+    first: str
+    second: str
+    distance: float
+
+
+@dataclass(frozen=True)
+class OverlapResult:
+    atom_count: int
+    min_distance: float
+    initial_pairs: List[OverlapPair]
+    initial_pair_count: int
+    pair_moves: int
+    passes: int
+    moved_atom_count: int
+    largest_displacement: float
+    closest_remaining: Optional[float]
+
+
+def validate_chain_break_options(options: ChainBreakOptions) -> None:
+    if options.max_bond <= STANDARD_BACKBONE["c_n"]:
+        raise ValueError(
+            f"max_bond must be greater than a peptide bond ({STANDARD_BACKBONE['c_n']} A)"
+        )
+    if options.min_clearance < 0:
+        raise ValueError("min_clearance must be zero or greater")
+    if options.ace_phi is not None and not -180.0 <= options.ace_phi <= 180.0:
+        raise ValueError("ace_phi must be between -180 and 180 degrees")
+    normalize_chain_id(options.chain, default=None)
+
+
+def validate_overlap_options(options: OverlapOptions) -> None:
+    if not 0 < options.min_distance <= 1.0:
+        raise ValueError(
+            "min_distance must be greater than zero and at most 1.0 A, "
+            "which is below the shortest bond between residues (about 1.33 A)"
+        )
+    if options.max_passes < 1:
+        raise ValueError("max_passes must be at least one")

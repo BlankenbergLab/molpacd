@@ -265,3 +265,76 @@ def point_inside_cylinder(
 
 def coord_tuple(values: NDArray[np.float64]) -> Tuple[float, float, float]:
     return (float(values[0]), float(values[1]), float(values[2]))
+
+
+def bond_angle(a: NDArray[np.float64], b: NDArray[np.float64], c: NDArray[np.float64]) -> float:
+    """Angle a-b-c in degrees."""
+    v1 = a - b
+    v2 = c - b
+    denominator = float(np.linalg.norm(v1) * np.linalg.norm(v2))
+    if denominator == 0:
+        raise ValueError("cannot measure an angle with coincident atoms")
+    cosine = float(np.dot(v1, v2)) / denominator
+    return float(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+
+
+def dihedral_angle(
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    c: NDArray[np.float64],
+    d: NDArray[np.float64],
+) -> float:
+    """Dihedral a-b-c-d in degrees, in (-180, 180]."""
+    b0 = a - b
+    b1 = c - b
+    b2 = d - c
+    norm = float(np.linalg.norm(b1))
+    if norm == 0:
+        raise ValueError("cannot measure a dihedral with coincident atoms")
+    b1 = b1 / norm
+    v = b0 - np.dot(b0, b1) * b1
+    w = b2 - np.dot(b2, b1) * b1
+    return float(np.degrees(np.arctan2(float(np.dot(np.cross(b1, v), w)), float(np.dot(v, w)))))
+
+
+def place_atom_nerf(
+    a: NDArray[np.float64],
+    b: NDArray[np.float64],
+    c: NDArray[np.float64],
+    bond: float,
+    angle: float,
+    dihedral: float,
+) -> NDArray[np.float64]:
+    """Position a fourth atom from internal coordinates relative to atoms a-b-c.
+
+    Natural extension reference frame: the new atom sits ``bond`` from ``c``, at ``angle``
+    (degrees) for b-c-new, and at ``dihedral`` (degrees) for a-b-c-new. This is how a cap
+    residue is built onto a backbone whose own geometry supplies the internal coordinates.
+    """
+    if bond <= 0:
+        raise ValueError("bond length must be greater than zero")
+    angle_rad = np.radians(angle)
+    dihedral_rad = np.radians(dihedral)
+
+    bc = c - b
+    bc_norm = float(np.linalg.norm(bc))
+    if bc_norm == 0:
+        raise ValueError("cannot place an atom from coincident reference atoms")
+    bc = bc / bc_norm
+
+    normal = np.cross(b - a, bc)
+    normal_norm = float(np.linalg.norm(normal))
+    if normal_norm == 0:
+        raise ValueError("cannot place an atom from collinear reference atoms")
+    normal = normal / normal_norm
+    in_plane = np.cross(normal, bc)
+
+    offset = np.array(
+        [
+            -bond * np.cos(angle_rad),
+            bond * np.sin(angle_rad) * np.cos(dihedral_rad),
+            bond * np.sin(angle_rad) * np.sin(dihedral_rad),
+        ],
+        dtype=float,
+    )
+    return c + offset[0] * bc + offset[1] * in_plane + offset[2] * normal
