@@ -68,9 +68,7 @@ def _read_gro(path: Path) -> _Frame:
         raise ValueError(f"{path} is not a valid GRO file ({exc})") from exc
     # Title, count, one line per atom, box.
     if count < 0 or len(lines) < count + 3:
-        raise ValueError(
-            f"{path} declares {count} atoms but contains {max(len(lines) - 3, 0)}"
-        )
+        raise ValueError(f"{path} declares {count} atoms but contains {max(len(lines) - 3, 0)}")
 
     body = lines[2 : 2 + count]
     try:
@@ -165,9 +163,7 @@ def _close_pairs(
     origin = [min(c[i] for c in coords) for i in range(3)]
     for k, position in enumerate(coords):
         shift = [0.0, 0.0, 0.0] if box else origin
-        cell = [
-            int(((position[i] - shift[i]) % extent[i]) // CELL) % dims[i] for i in range(3)
-        ]
+        cell = [int(((position[i] - shift[i]) % extent[i]) // CELL) % dims[i] for i in range(3)]
         grid[(cell[0], cell[1], cell[2])].append(k)
 
     offsets = [(a, b, c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)]
