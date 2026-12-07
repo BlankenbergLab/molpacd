@@ -35,7 +35,7 @@ def write_structure(structure: StructureData, path: Path) -> None:
 
 def _read_pdb(path: Path) -> StructureData:
     header_lines, metadata = _scan_pdb_metadata(path)
-    parser: Any = PDBParser(QUIET=True)  # type: ignore[no-untyped-call]
+    parser: Any = PDBParser(QUIET=True)
     structure = parser.get_structure("molpacd", StringIO(_pdb_coordinate_text(path)))
     atoms = _records_from_biopython(structure)
     return StructureData(
@@ -48,7 +48,7 @@ def _read_pdb(path: Path) -> StructureData:
 
 def _read_cif(path: Path) -> StructureData:
     metadata = _scan_cif_metadata(path)
-    parser: Any = MMCIFParser(QUIET=True)  # type: ignore[no-untyped-call]
+    parser: Any = MMCIFParser(QUIET=True)
     structure = parser.get_structure("molpacd", str(path))
     atoms = _records_from_biopython(structure)
     return StructureData(atoms=atoms, source_format="cif", metadata=metadata)
