@@ -10,7 +10,7 @@ from typing import List
 import pytest
 
 from molpacd.cli import main
-from molpacd.io import write_structure
+from molpacd.io import read_structure, write_structure
 from molpacd.models import AtomRecord, StructureData
 
 FIXTURE = Path(__file__).parent / "data" / "2iww.pdb"
@@ -221,3 +221,131 @@ def test_cli_version_and_module_entrypoint(
         runpy.run_module("molpacd.__main__", run_name="__main__")
     assert module_exit.value.code == 0
     assert "molpacd " in capsys.readouterr().out
+
+
+def _break_fixture(path: Path) -> None:
+    """2IWW with a loop deleted: an unmodelled region, which is what tleap mis-bonds."""
+    structure = read_structure(FIXTURE)
+    kept = [atom for atom in structure.atoms if not 40 <= atom.res_seq <= 60]
+    write_structure(structure.with_atoms(kept), path)
+
+
+def _overlap_fixture(path: Path) -> None:
+    rows = [
+        (1, "POPC", "C14", 10.000, 10.000, 10.000),
+        (1, "POPC", "H4S", 10.900, 10.000, 10.000),
+        (2, "WAT", "O", 10.000, 10.000, 10.000),
+        (2, "WAT", "H1", 10.960, 10.000, 10.000),
+    ]
+    lines = ["overlap fixture\n", f"{len(rows)}\n"]
+    for serial, (res_seq, resname, name, x, y, z) in enumerate(rows, start=1):
+        lines.append(
+            f"{res_seq:>5}{resname:<5}{name:>5}{serial:>5}{x / 10:8.3f}{y / 10:8.3f}{z / 10:8.3f}\n"
+        )
+    lines.append("   4.00000   4.00000   4.00000\n")
+    path.write_text("".join(lines))
+
+
+def test_cli_find_breaks_reports_an_intact_structure(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["find-breaks", str(FIXTURE)]) == 0
+    out = capsys.readouterr().out
+    assert "no chain breaks found" in out
+    assert "measured from" in out
+
+
+def test_cli_find_breaks_reports_a_gap(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "gap.pdb"
+    _break_fixture(source)
+
+    assert main(["find-breaks", str(source)]) == 0
+    assert "chain A: ALA39 -> LYS61" in capsys.readouterr().out
+
+    assert main(["find-breaks", str(source), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload["breaks"]) == 1
+    assert payload["breaks"][0]["after_res_seq"] == 61
+    assert payload["geometry"]["source"] == "measured"
+
+
+def test_cli_cap_breaks_writes_caps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "gap.pdb"
+    target = tmp_path / "capped.pdb"
+    _break_fixture(source)
+
+    assert main(["cap-breaks", str(source), "-o", str(target)]) == 0
+    out = capsys.readouterr().out
+    assert "with NME 40 and ACE 60" in out
+    assert "added 5 atoms" in out
+
+    resnames = {atom.resname for atom in read_structure(target).atoms}
+    assert {"ACE", "NME"} <= resnames
+    # Capping again is a no-op rather than a second set of caps.
+    assert main(["cap-breaks", str(target), "-o", str(tmp_path / "again.pdb")]) == 0
+    assert "no chain breaks found" in capsys.readouterr().out
+
+
+def test_cli_cap_breaks_json_and_fixed_phi(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "gap.pdb"
+    _break_fixture(source)
+
+    assert (
+        main(
+            [
+                "cap-breaks",
+                str(source),
+                "-o",
+                str(tmp_path / "capped.pdb"),
+                "--ace-phi",
+                "-60",
+                "--chain",
+                "A",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["added_count"] == 5
+    assert payload["capped"][0]["ace_phi"] == -60.0
+
+
+def test_cli_relieve_overlaps(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = tmp_path / "packed.gro"
+    target = tmp_path / "relieved.gro"
+    report = tmp_path / "report.txt"
+    _overlap_fixture(source)
+
+    assert main(["relieve-overlaps", str(source), "-o", str(target), "--report", str(report)]) == 0
+    out = capsys.readouterr().out
+    assert "pairs closer than 0.5 A in the input" in out
+    assert "1POPC:C14(1) -- 2WAT:O(3)" in report.read_text()
+    assert target.exists()
+
+    assert main(["relieve-overlaps", str(source), "-o", str(target), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["atom_count"] == 4
+    assert payload["moved_atom_count"] >= 2
+
+
+def test_cli_reports_bad_overlap_options(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "packed.gro"
+    _overlap_fixture(source)
+
+    assert (
+        main(
+            [
+                "relieve-overlaps",
+                str(source),
+                "-o",
+                str(tmp_path / "out.gro"),
+                "--min-distance",
+                "2.0",
+            ]
+        )
+        == 1
+    )
+    assert "at most 1.0 A" in capsys.readouterr().err

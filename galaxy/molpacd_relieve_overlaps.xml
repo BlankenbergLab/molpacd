@@ -1,0 +1,119 @@
+<tool id="molpacd_relieve_overlaps" name="Relieve atom overlaps" version="@TOOL_VERSION@+galaxy@VERSION_SUFFIX@" profile="@PROFILE@">
+    <description>push apart near-coincident atoms before energy minimization</description>
+    <macros>
+        <import>macros.xml</import>
+    </macros>
+    <expand macro="requirements"/>
+    <command detect_errors="exit_code"><![CDATA[
+        ln -s '$input' 'input.$input.ext' &&
+        @MOLPACD@ relieve-overlaps 'input.$input.ext'
+            --output 'output.$input.ext'
+            --report '$report'
+            --min-distance $min_distance
+            --max-passes $max_passes
+        > /dev/null
+        && cp 'output.$input.ext' '$output'
+        && cat '$report'
+    ]]></command>
+    <inputs>
+        <param name="input" type="data" format="gro,pdb" label="Structure (GRO or PDB)"/>
+        <param name="min_distance" type="float" value="0.5" min="0.01" max="1.0"
+            label="Minimum distance between atoms of different residues (Angstrom)"
+            help="Pairs closer than this are pushed apart to this distance. At most 1.0 A, which is below the shortest bond between residues (about 1.33 A)."/>
+        <param name="max_passes" type="integer" value="20" min="1" max="200"
+            label="Maximum passes"
+            help="Pushing one pair apart can bring another together, so the search repeats. The job fails rather than writing a structure that still overlaps."/>
+    </inputs>
+    <outputs>
+        <data name="output" format_source="input" label="${tool.name} on ${on_string}: structure"/>
+        <data name="report" format="txt" label="${tool.name} on ${on_string}: report"/>
+    </outputs>
+    <tests>
+        <!-- a water moved so that its oxygen coincides with a lipid carbon: GROMACS minimization crashes on it -->
+        <test expect_num_outputs="2">
+            <param name="input" value="mini_popc_overlap.gro"/>
+            <output name="output" file="mini_popc_overlap_relieved.gro"/>
+            <output name="report">
+                <assert_contents>
+                    <has_text text="3 pairs closer than 0.5 A in the input"/>
+                    <has_text text="0.000 A  5PA:C14(82) -- 13WAT:O(384)"/>
+                    <has_text text="3 pair moves in 1 pass(es), 6 atoms moved, largest displacement 0.25 A"/>
+                    <has_text text="Closest pair of atoms of different residues now: 0.50 A"/>
+                </assert_contents>
+            </output>
+        </test>
+        <!-- smaller distance: only the exact overlap and the 0.29 A pair are moved -->
+        <test expect_num_outputs="2">
+            <param name="input" value="mini_popc_overlap.gro"/>
+            <param name="min_distance" value="0.3"/>
+            <output name="report">
+                <assert_contents>
+                    <has_text text="2 pairs closer than 0.3 A in the input"/>
+                    <has_text text="Closest pair of atoms of different residues now: 0.30 A"/>
+                </assert_contents>
+            </output>
+        </test>
+        <!-- nothing closer than 0.4 A: structure unchanged -->
+        <test expect_num_outputs="2">
+            <param name="input" value="mini_popc.gro"/>
+            <param name="min_distance" value="0.4"/>
+            <output name="output" file="mini_popc.gro"/>
+            <output name="report">
+                <assert_contents>
+                    <has_text text="No overlapping atoms found; structure unchanged."/>
+                </assert_contents>
+            </output>
+        </test>
+        <!-- the same correction on a PDB -->
+        <test expect_num_outputs="2">
+            <param name="input" value="chain_break.pdb"/>
+            <param name="min_distance" value="1.0"/>
+            <output name="report">
+                <assert_contents>
+                    <has_text text="Minimum distance between atoms of different residues: 1.0 A"/>
+                </assert_contents>
+            </output>
+        </test>
+    </tests>
+    <help><![CDATA[
+.. class:: infomark
+
+**What it does**
+
+Pushes apart atoms that (almost) coincide, so that energy minimization can start.
+
+Packed systems, such as membranes built with packmol-memgen, solvent boxes or molecules inserted
+into a solvated system, sometimes contain atoms of different residues that sit on top of each
+other (e.g. a hydrogen of one lipid tail 0.05 A from a carbon of another). The forces between
+them are not finite in single precision, and GROMACS minimization stops after a few steps
+("the force on at least one atom is not finite") or crashes.
+
+Every pair of atoms from **different residues** closer than the set distance (default 0.5 A) is
+pushed apart symmetrically along the line joining them to that distance; this is repeated until
+no such pair is left. Coincident atoms are separated along x. Typically a handful of atoms move
+by a few tenths of an Angstrom; minimization then removes the remaining strain.
+
+Run it directly before energy minimization (and use its output as the reference structure of
+any position restraints that follow).
+
+**What it does not change**
+
+- Atoms of the same residue are never moved against each other, and bonded atoms of
+  neighbouring residues are at least ~1.33 A apart, above the largest allowed distance (1.0 A).
+- Only the coordinates of moved atoms are rewritten; every other character of the file is kept.
+- GRO box vectors and PDB ``CRYST1`` cells are honoured, so pairs across a periodic boundary
+  are found too. A PDB without ``CRYST1`` is treated as non-periodic.
+
+**Outputs**
+
+- The structure with overlaps relieved, in the format it came in.
+- A report listing the overlapping pairs found (residue number, residue name, atom name and atom
+  number), how many atoms moved and by how much, and the closest remaining pair.
+
+.. class:: warningmark
+
+This does not detect or fix *ring piercing* (e.g. a lipid tail threaded through a sterol or
+aromatic ring): there the atoms do not overlap, and minimization cannot untangle it.
+    ]]></help>
+    <expand macro="citations"/>
+</tool>

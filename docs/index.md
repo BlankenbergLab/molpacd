@@ -1,9 +1,11 @@
 # MolPACD
 
 **MolPACD** is the **Molecular Pore Aperture Cap Designer**. It provides a
-Python API and command line interface for analyzing pore openings, adding
-molecular aperture caps, removing MolPACD-generated caps, and removing lipids
-packed inside protein cavities, from protein structure files.
+Python API and command line interface for repairing protein structure files
+before they are handed to a force field: analyzing pore openings, adding
+molecular aperture caps, removing MolPACD-generated caps, removing lipids packed
+inside protein cavities, capping backbone chain breaks with ACE/NME, and pushing
+apart near-coincident atoms that would stop energy minimization.
 
 MolPACD works with PDB and mmCIF inputs and writes minimal PDB/mmCIF outputs
 focused on atom records plus MolPACD provenance metadata.
@@ -38,8 +40,8 @@ make docs-serve
 ## Start Here
 
 - Follow the [Quick Start](quickstart.md) for common CLI and Python examples.
-- Use the [Command Line](cli.md) reference for `analyze`, `add`, `remove`, and
-  `remove-lipids`.
+- Use the [Command Line](cli.md) reference for `analyze`, `add`, `remove`,
+  `remove-lipids`, `find-breaks`, `cap-breaks`, and `relieve-overlaps`.
 - Browse the [Basic API](api.md) for the import-root interface.
 - Use the [Advanced API](advanced-api.md) for module-level details.
 

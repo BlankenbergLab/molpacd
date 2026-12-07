@@ -109,3 +109,70 @@ names (e.g. `OL`, `PA`, `PC`). Additional options:
 - `--lipid-fragments-json`: path to a `lipid_fragments.json` file overriding
   the bundled lipid fragment list.
 - `--json`: write machine-readable JSON.
+
+## Find Breaks
+
+Report backbone chain breaks without changing the structure.
+
+```bash
+molpacd find-breaks input.pdb
+molpacd find-breaks input.pdb --chain A --json
+```
+
+Options:
+
+- `--max-bond`: longest C-N distance still treated as a peptide bond, in
+  Angstrom (default `2.0`; a real peptide bond is about 1.33).
+- `--chain`: restrict detection to one chain identifier.
+
+The report also states whether the peptide geometry was measured from the
+structure or taken from standard values, and over how many bonds.
+
+## Cap Breaks
+
+Write ACE/NME caps into every detected break.
+
+```bash
+molpacd cap-breaks input.pdb -o capped.pdb
+molpacd cap-breaks input.pdb -o capped.pdb --ace-phi -63
+molpacd cap-breaks input.pdb -o capped.pdb --min-clearance 3.5 --json
+```
+
+Options, in addition to those above:
+
+- `--ace-phi`: fix the ACE orientation in degrees. Used as given, even if it
+  leaves the cap crowded. Omit it to choose by clearance.
+- `--min-clearance`: room an orientation must leave before it is acceptable, in
+  Angstrom (default `3.0`). Among the orientations that clear it, the one nearest
+  a helical backbone angle is used; if none do, the roomiest is used.
+
+A structure without breaks is written out unchanged, and capping an already
+capped structure adds nothing: ACE and NME are not amino acids, so the two sides
+of a capped break are no longer neighbours.
+
+## Relieve Overlaps
+
+Push apart atoms of different residues that (almost) coincide, which otherwise
+make the Lennard-Jones term diverge and stop energy minimization before it takes
+a step.
+
+```bash
+molpacd relieve-overlaps packed.gro -o relieved.gro
+molpacd relieve-overlaps packed.pdb -o relieved.pdb --report report.txt
+molpacd relieve-overlaps packed.gro -o relieved.gro --min-distance 0.3 --json
+```
+
+Options:
+
+- `--min-distance`: pairs closer than this are pushed apart to it, in Angstrom
+  (default `0.5`, at most `1.0`, which is below the shortest bond between
+  residues).
+- `--max-passes`: pushing one pair apart can bring another together, so the
+  search repeats (default `20`). The command fails rather than writing a
+  structure that still overlaps.
+- `--report`: also write the report to a file.
+
+GRO and PDB are both accepted. Box vectors and `CRYST1` cells are honoured, so
+pairs across a periodic boundary are found; a PDB without `CRYST1` is treated as
+non-periodic. Only the coordinates of moved atoms are rewritten -- every other
+character of the file is kept.

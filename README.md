@@ -1,8 +1,10 @@
 # MolPACD
 
-**MolPACD** is the **Molecular Pore Aperture Cap Designer**. It designs, adds,
-analyzes, and removes molecular aperture caps in protein structures, and
-removes lipids packed inside protein cavities.
+**MolPACD** is the **Molecular Pore Aperture Cap Designer**. It repairs protein
+structures before they are handed to a force field: it designs, adds, analyzes,
+and removes molecular aperture caps, removes lipids packed inside protein
+cavities, caps backbone chain breaks with ACE/NME, and pushes apart
+near-coincident atoms that would stop energy minimization.
 
 The first implementation is derived from the MemGen beta-barrel water-cap script,
 but generalizes the workflow for PDB and mmCIF structures with configurable axes,
@@ -98,6 +100,58 @@ beta barrel interior):
 ```bash
 molpacd remove-lipids packed.pdb -o cleaned.pdb
 ```
+
+Report backbone chain breaks, then cap them with ACE/NME:
+
+```bash
+molpacd find-breaks input.pdb
+molpacd cap-breaks input.pdb -o capped.pdb
+```
+
+Push apart near-coincident atoms before energy minimization:
+
+```bash
+molpacd relieve-overlaps packed.gro -o relieved.gro --report report.txt
+```
+
+## Repairing Chain Breaks
+
+A structure with an unmodelled loop has two backbone ends that are far apart but
+still numbered as neighbours. `tleap` does not see a gap: it sees consecutive
+residues and makes a bond, logging
+
+```
+There is a bond of 8.736 angstroms between C and N atoms
+...
+Ignoring the warning from Unit Checking
+```
+
+and carries on. Energy minimization then pulls that bond to a normal length,
+dragging the two ends of the protein together. The run completes and the
+structure still looks reasonable, but whatever sits between those ends has moved
+by several Angstrom.
+
+`cap-breaks` writes an NME on the residue before each break and an ACE on the
+residue after, so no bond can be made across the gap. Cap atoms are placed from
+the peptide-bond internal coordinates (C-N length, the flanking angles and the
+O-C-N-CA dihedral) measured on the structure's own intact residues, and the NME
+follows the real psi of the residue it caps, which that residue's carbonyl oxygen
+already fixes. The residue after the break has no preceding residue, so its ACE
+may be turned freely; every orientation is scored for clearance and the one
+nearest a helical backbone angle that leaves enough room is used, or a fixed
+`--ace-phi` if you give one.
+
+Cap hydrogens are not written: `pdb4amber`, `tleap` and equivalent tools build
+them from the ACE and NME templates. A structure with no breaks passes through
+unchanged, and capping an already capped structure is a no-op, so the command is
+safe to leave in a pipeline.
+
+## Galaxy
+
+`galaxy/` holds Galaxy tool wrappers for the two repair operations,
+`molpacd_cap_breaks` and `molpacd_relieve_overlaps`. They run MolPACD from this
+repository's own `src/` tree, so the wrapper and the library are always the same
+version.
 
 ## Format Notes
 

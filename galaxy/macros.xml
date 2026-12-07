@@ -1,0 +1,33 @@
+<macros>
+    <token name="@TOOL_VERSION@">0.4.0</token>
+    <token name="@VERSION_SUFFIX@">0</token>
+    <token name="@PROFILE@">22.01</token>
+
+    <xml name="requirements">
+        <requirements>
+            <!-- MolPACD is run from this repository's own src/ tree, so the wrapper and the
+                 library are always the same version. Once molpacd is packaged for conda this
+                 can become a single <requirement>molpacd</requirement> and @MOLPACD@ a plain
+                 "molpacd" call. -->
+            <requirement type="package" version="3.11">python</requirement>
+            <requirement type="package" version="1.26">numpy</requirement>
+            <requirement type="package" version="1.81">biopython</requirement>
+        </requirements>
+    </xml>
+
+    <token name="@MOLPACD@"><![CDATA[
+        PYTHONPATH='$__tool_directory__/..'/src python -m molpacd
+    ]]></token>
+
+    <xml name="citations">
+        <citations>
+            <citation type="bibtex"><![CDATA[
+@misc{molpacd,
+  author = {Joshi, Jayadev and Raubenolt, Bryan and Blankenberg, Daniel},
+  title = {MolPACD: Molecular Pore Aperture Cap Designer},
+  url = {https://github.com/BlankenbergLab/molpacd}
+}
+            ]]></citation>
+        </citations>
+    </xml>
+</macros>

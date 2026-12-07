@@ -95,3 +95,42 @@ print(result.resname, result.added_count)
 
 Multi-model structures are not supported for analysis or cap addition. Split
 those structures into single-model inputs before running MolPACD.
+
+## Repair a Structure Before Parameterization
+
+Report backbone chain breaks, then cap them so a builder cannot bond across the
+gap:
+
+```bash
+molpacd find-breaks protein.pdb
+molpacd cap-breaks protein.pdb -o capped.pdb
+```
+
+```python
+from pathlib import Path
+
+from molpacd import cap_chain_breaks, find_chain_breaks, read_structure, write_structure
+
+structure = read_structure(Path("protein.pdb"))
+for item in find_chain_breaks(structure):
+    print(item.chain_id, item.before_res_seq, item.after_res_seq, item.distance)
+
+capped, result = cap_chain_breaks(structure)
+write_structure(capped, Path("capped.pdb"))
+print(result.added_count, result.geometry.source)
+```
+
+Push apart atoms that nearly coincide, so energy minimization can start:
+
+```bash
+molpacd relieve-overlaps packed.gro -o relieved.gro --report report.txt
+```
+
+```python
+from pathlib import Path
+
+from molpacd import format_overlap_report, relieve_overlaps
+
+result = relieve_overlaps(Path("packed.gro"), Path("relieved.gro"))
+print(format_overlap_report(result))
+```

@@ -1,0 +1,24 @@
+name: molpacd
+owner: blankenberglab
+description: "MolPACD structure repair tools: cap chain breaks, relieve atom overlaps"
+long_description: |
+    MolPACD repairs protein structures before they are handed to a force field. These
+    wrappers expose two of its repair operations.
+
+    Cap chain breaks writes ACE/NME capping residues into unmodelled gaps, so that tleap
+    and equivalent builders do not bond two backbone ends that are metres apart in bonding
+    terms and then pull them together during minimization.
+
+    Relieve atom overlaps pushes apart near-coincident atoms of different residues, which
+    otherwise make the Lennard-Jones term diverge and stop energy minimization before it
+    takes a step.
+remote_repository_url: https://github.com/BlankenbergLab/molpacd
+type: unrestricted
+categories:
+  - Computational chemistry
+  - Molecular Dynamics
+auto_tool_repositories:
+  name_template: "{{ tool_id }}"
+  description_template: "{{ tool_name }}"
+maintainers:
+  - thepineapplepirate
