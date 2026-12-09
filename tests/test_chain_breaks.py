@@ -96,7 +96,7 @@ def test_cap_geometry_matches_the_measured_peptide_bond() -> None:
     capped, result = cap_chain_breaks(structure)
 
     nme_n = _coord(capped, "NME", "N")
-    nme_ch3 = _coord(capped, "NME", "CH3")
+    nme_ch3 = _coord(capped, "NME", "C")  # AmberTools >= 24.8 names the NME methyl carbon "C"
     ace_c = _coord(capped, "ACE", "C")
     ace_o = _coord(capped, "ACE", "O")
     ace_ch3 = _coord(capped, "ACE", "CH3")

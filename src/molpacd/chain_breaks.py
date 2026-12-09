@@ -384,7 +384,11 @@ def cap_chain_breaks(
         nme_seq, nme_code = _free_slot(used, before.chain_id, before.res_seq + 1, before.res_seq)
         nme_atoms = [
             _cap_atom("N", "N", nme_resname, before.atoms["C"], nme_seq, nme_code, nme_n),
-            _cap_atom("CH3", "C", nme_resname, before.atoms["C"], nme_seq, nme_code, nme_ch3),
+            # The methyl carbon is written as "C": AmberTools renamed the NME template
+            # at some point between 21.10 (N, H, CH3, HH31-33) and 24.8 (N, H, C, H1-3),
+            # and tleap >= 24.8 cannot type an NME whose methyl carbon is called "CH3".
+            # ACE was not renamed and keeps "CH3" below.
+            _cap_atom("C", "C", nme_resname, before.atoms["C"], nme_seq, nme_code, nme_ch3),
         ]
 
         # The ACE is scored against everything but its own residue, the NME included, so
